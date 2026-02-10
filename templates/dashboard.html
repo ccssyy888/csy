@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OpenClaw 监控面板</title>
+  <link href="https://cdn.jsdelivr.net/npm/daisyui@5" rel="stylesheet" type="text/css" />
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <style>
+    .scrollbar-thin::-webkit-scrollbar { width: 4px; }
+    .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: oklch(0.5 0 0 / 0.3); border-radius: 2px; }
+    @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+    .pulse-dot { animation: pulse-dot 2s ease-in-out infinite; }
+    .line-clamp-2 {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body class="bg-base-100 text-base-content min-h-screen" x-data="dashboard()" x-init="init()">
+
+<header class="bg-base-200 border-b border-base-300 px-6 py-3 flex items-center justify-between">
+  <div class="flex items-center gap-3">
+    <h1 class="text-sm font-bold tracking-wide">OpenClaw 监控面板</h1>
+    <span class="badge badge-ghost badge-sm font-mono" x-text="'v' + (gateway.version || '-')"></span>
+  </div>
+  <div class="flex items-center gap-4 text-xs">
+    <span class="opacity-50 font-mono">openclaw@orb</span>
+    <span class="flex items-center gap-2">
+      <template x-if="gateway.service_status === 'active'">
+        <span class="w-2 h-2 rounded-full bg-success pulse-dot inline-block"></span>
+        <span class="text-success ml-1">在线</span>
+      </template>
+      <template x-if="gateway.service_status !== 'active'">
+        <span class="w-2 h-2 rounded-full bg-error inline-block"></span>
+        <span class="text-error ml-1">离线</span>
+      </template>
+    </span>
+  </div>
+</header>
+
+<div x-show="copyFeedback" x-transition.opacity.duration.200ms
+     class="fixed top-4 right-4 bg-success text-white px-4 py-2 rounded-lg shadow-lg z-50">
+  <span x-text="copyFeedback"></span>
+</div>
+
+<main class="p-4 max-w-7xl mx-auto space-y-4">
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <div class="card bg-base-200">
+      <div class="card-body p-4">
+        <h2 class="text-sm font-medium opacity-60 mb-3">系统指标</h2>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="opacity-50">处理器</span>
+              <span class="font-mono" x-text="system.cpu.percent + '%'"></span>
+            </div>
+            <progress class="progress w-full" :class="barClass(system.cpu.percent)" :value="system.cpu.percent" max="100"></progress>
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="opacity-50">内存</span>
+              <span class="font-mono" x-text="system.memory.percent + '%'"></span>
+            </div>
+            <progress class="progress w-full" :class="barClass(system.memory.percent)" :value="system.memory.percent" max="100"></progress>
+          </div>
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="opacity-50">磁盘</span>
+              <span class="font-mono" x-text="system.disk.percent + '%'"></span>
+            </div>
+            <progress class="progress w-full" :class="barClass(system.disk.percent)" :value="system.disk.percent" max="100"></progress>
+          </div>
+          <div class="text-xs space-y-1">
+            <div class="flex justify-between"><span class="opacity-50">负载</span><span class="font-mono" x-text="formatLoad(system.load)"></span></div>
+            <div class="flex justify-between"><span class="opacity-50">运行时间</span><span class="font-mono" x-text="formatUptime(system.uptime_seconds)"></span></div>
+            <div class="flex justify-between"><span class="opacity-50">进程数</span><span class="font-mono" x-text="system.process_count"></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card bg-base-200">
+      <div class="card-body p-4">
+        <h2 class="text-sm font-medium opacity-60 mb-3">网关状态</h2>
+        <div class="space-y-2 text-xs">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full inline-block" :class="gateway.service_status === 'active' ? 'bg-success pulse-dot' : 'bg-error'"></span>
+            <span class="font-medium" x-text="gateway.service_status"></span>
+            <span class="opacity-30 mx-1">|</span>
+            <span class="opacity-50">端口: <span class="font-mono" x-text="gateway.gateway?.port || '-'"></span></span>
+            <span class="opacity-30 mx-1">|</span>
+            <span class="opacity-50">绑定: <span class="font-mono" x-text="gateway.gateway?.bind || '-'"></span></span>
+          </div>
+          <div class="space-y-1 opacity-70">
+            <template x-if="gateway.gateway_process">
+              <div>gateway: PID <span x-text="gateway.gateway_process.pid"></span>, CPU <span x-text="gateway.gateway_process.cpu_percent + '%'"></span>, MEM <span x-text="gateway.gateway_process.memory_mb + ' MB'"></span></div>
+            </template>
+            <template x-if="gateway.openclaw_process">
+              <div>openclaw: PID <span x-text="gateway.openclaw_process.pid"></span>, CPU <span x-text="gateway.openclaw_process.cpu_percent + '%'"></span>, MEM <span x-text="gateway.openclaw_process.memory_mb + ' MB'"></span></div>
+            </template>
+          </div>
+          <div class="border-t border-base-300 pt-2 mt-2">
+            <div class="flex flex-wrap gap-3">
+              <div class="flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full inline-block" :class="channels.feishu?.enabled ? 'bg-success' : 'bg-base-content/30'"></span>
+                <span class="ml-1">飞书</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full inline-block" :class="tools.web_search?.enabled ? 'bg-success' : 'bg-base-content/30'"></span>
+                <span class="ml-1">搜索</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card bg-base-200">
+    <div class="card-body p-4">
+      <h2 class="text-sm font-medium opacity-60 mb-3">智能体表格</h2>
+      <div class="overflow-x-auto">
+        <table class="table table-xs">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>名称</th>
+              <th>类型</th>
+              <th>模型</th>
+              <th>技能数</th>
+              <th>模块数</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-for="agent in agents.agents">
+              <tr>
+                <td class="font-mono" x-text="agent.id"></td>
+                <td class="font-medium" x-text="agent.name"></td>
+                <td x-text="agent.type"></td>
+                <td class="font-mono" x-text="agent.model"></td>
+                <td class="font-mono" x-text="agent.skills.length"></td>
+                <td class="font-mono" x-text="Object.keys(agent.modules || {}).length"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card bg-base-300">
+    <div class="card-body p-4">
+      <h2 class="text-sm font-medium opacity-60 mb-3">模型切换</h2>
+      <div class="flex gap-2">
+        <select id="model-select" class="select select-bordered select-sm flex-1" x-model="selectedModel">
+          <template x-for="(models, provider) in models.available">
+            <optgroup :label="provider">
+              <template x-for="modelId in models">
+                <option :value="provider + '/' + modelId" x-text="modelId"></option>
+              </template>
+            </optgroup>
+          </template>
+        </select>
+        <button id="model-switch-btn" class="btn btn-sm btn-primary" @click="switchModel" :disabled="switching">
+          <span x-show="!switching">&#9889; 切换</span>
+          <span x-show="switching">切换中...</span>
+        </button>
+      </div>
+      <div id="model-switch-feedback" class="text-xs mt-2" :class="feedbackClass" x-text="feedback"></div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <div class="card bg-base-200">
+      <div class="card-body p-4">
+        <h2 class="text-sm font-medium opacity-60 mb-3">定时任务 <span x-text="'(' + cron.jobs.length + ')'"></span></h2>
+        <div id="cron-list" class="max-h-96 overflow-y-auto scrollbar-thin space-y-2">
+          <template x-for="job in cron.jobs">
+            <div class="border-b border-base-300 pb-2 last:border-0 last:pb-0">
+              <div class="flex items-center justify-between mb-1">
+                <span class="font-medium text-xs" x-text="job.name"></span>
+                <span class="text-xs opacity-50" x-text="cronScheduleText(job.schedule)"></span>
+              </div>
+              <div class="text-xs opacity-50">
+                <span x-text="'下次: ' + countdown(job.next_run_ms)"></span>
+                <template x-if="job.recent_runs && job.recent_runs.length > 0">
+                  <span class="ml-2" x-text="'上次: ' + formatDuration(job.recent_runs[job.recent_runs.length-1].duration_ms)"></span>
+                </template>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <div class="card bg-base-200">
+      <div class="card-body p-4">
+        <h2 class="text-sm font-medium opacity-60 mb-3">技能列表 <span x-text="'(' + skills.total + ')'"></span></h2>
+        <div id="skills-list" class="max-h-96 overflow-y-auto scrollbar-thin">
+          <template x-for="skill in skills.skills">
+            <div class="py-2 border-b border-base-300 last:border-0">
+              <div class="flex items-center gap-2 text-xs">
+                <span class="text-warning">★</span>
+                <span class="font-medium" x-text="skill.name"></span>
+              </div>
+              <p class="text-xs opacity-50 mt-1" x-text="skill.description"></p>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <div class="card bg-base-200">
+      <div class="card-body p-4">
+        <h2 class="text-sm font-medium opacity-60 mb-3">活跃会话 <span x-text="'(' + sessions.total + ')'"></span></h2>
+        <div id="sess-list" class="max-h-64 overflow-y-auto scrollbar-thin space-y-1">
+          <template x-for="session in sessions.sessions">
+            <div class="flex items-center justify-between text-sm py-1 border-b border-base-300 last:border-0">
+              <span class="font-mono opacity-70 cursor-pointer hover:opacity-100" 
+                    x-on:click="copyId(session.key)">
+                <span x-text="session.key.substring(0, 12) + '...'"></span>
+                <span class="ml-1">📋</span>
+              </span>
+              <div class="flex items-center gap-2">
+                <span x-text="channelNames[session.channel] || session.channel"></span>
+                <span class="opacity-50" x-text="timeAgo(session.updated_at)"></span>
+              </div>
+            </div>
+          </template>
+        </div>
+        <div class="text-sm opacity-50 mt-2 pt-2 border-t border-base-300">
+          <span x-text="'存储: ' + sessions.storage.total_files + ' 文件, ' + sessions.storage.total_lines + ' 行, ' + sessions.storage.total_size_mb + ' MB'"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card bg-base-200">
+      <div class="card-body p-4">
+        <h2 class="text-sm font-medium opacity-60 mb-3">已配对设备 <span x-text="'(' + devices.total + ')'"></span></h2>
+        <div id="dev-list" class="max-h-64 overflow-y-auto scrollbar-thin space-y-1">
+          <template x-for="device in devices.devices">
+            <div class="flex items-center justify-between text-sm py-1 border-b border-base-300 last:border-0">
+              <span class="font-mono opacity-70 cursor-pointer hover:opacity-100" 
+                    x-on:click="copyId(device.device_id)">
+                <span x-text="device.device_id.substring(0, 12) + '...'"></span>
+                <span class="ml-1">📋</span>
+              </span>
+              <div class="flex items-center gap-2">
+                <span x-text="device.client_id"></span>
+                <span class="opacity-50" x-text="timeAgo(device.last_used_at)"></span>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+function dashboard() {
+  return {
+    system: { cpu: { percent: 0 }, memory: { percent: 0 }, disk: { percent: 0 }, load: {}, uptime_seconds: 0, process_count: 0 },
+    gateway: { service_status: 'unknown', gateway: {}, version: '', gateway_process: null, openclaw_process: null },
+    agents: { agents: [], model_defaults: {}, total: 0 },
+    cron: { jobs: [], total: 0 },
+    skills: { skills: [], total: 0 },
+    sessions: { sessions: [], total: 0, storage: {} },
+    devices: { devices: [], total: 0 },
+    channels: { feishu: {} },
+    tools: { web_search: {} },
+    models: { primary: '', fallbacks: [], available: {} },
+    selectedModel: '',
+    switching: false,
+    feedback: '',
+    feedbackClass: '',
+    copyFeedback: '',
+    channelNames: { webchat: '网页聊天', feishu: '飞书', cron: '定时任务' },
+
+    async init() {
+      await this.fetchAll();
+      this.startPolling();
+    },
+
+    async fetchAll() {
+      await Promise.all([
+        this.fetch('/api/system', 'system'),
+        this.fetch('/api/gateway', 'gateway'),
+        this.fetch('/api/agents', 'agents'),
+        this.fetch('/api/cron', 'cron'),
+        this.fetch('/api/skills', 'skills'),
+        this.fetch('/api/sessions', 'sessions'),
+        this.fetch('/api/devices', 'devices'),
+        this.fetch('/api/channels', 'channels'),
+        this.fetch('/api/models', 'models')
+      ]);
+      this.selectedModel = this.models.primary;
+    },
+
+    async fetch(url, key) {
+      try {
+        const r = await fetch(url);
+        this[key] = await r.json();
+      } catch (e) {
+        console.error(`Failed to fetch ${url}:`, e);
+      }
+    },
+
+    startPolling() {
+      setInterval(() => this.fetch('/api/system', 'system'), 5000);
+      setInterval(() => this.fetch('/api/gateway', 'gateway'), 10000);
+      setInterval(() => this.fetch('/api/cron', 'cron'), 30000);
+      setInterval(() => this.fetch('/api/sessions', 'sessions'), 30000);
+      setInterval(() => this.fetch('/api/agents', 'agents'), 60000);
+      setInterval(() => this.fetch('/api/skills', 'skills'), 60000);
+      setInterval(() => this.fetch('/api/channels', 'channels'), 60000);
+      setInterval(() => this.fetch('/api/devices', 'devices'), 60000);
+    },
+
+    async switchModel() {
+      if (!this.selectedModel) return;
+      this.switching = true;
+      this.feedback = '';
+      try {
+        const r = await fetch('/api/model/switch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: this.selectedModel })
+        });
+        const d = await r.json();
+        if (!r.ok) {
+          this.feedbackClass = 'text-error';
+          this.feedback = '✗ ' + (d.error || '切换失败');
+        } else if (d.success && d.gateway_restarted) {
+          this.feedbackClass = 'text-success';
+          this.feedback = '✓ 已切换到 ' + d.new_model + '，网关已重启';
+          await this.fetch('/api/models', 'models');
+          await this.fetch('/api/agents', 'agents');
+        } else if (d.success && !d.gateway_restarted) {
+          this.feedbackClass = 'text-warning';
+          this.feedback = '⚠ 模型已更新，但网关重启失败: ' + (d.gateway_error || '未知错误');
+          await this.fetch('/api/models', 'models');
+          await this.fetch('/api/agents', 'agents');
+        }
+      } catch (e) {
+        this.feedbackClass = 'text-error';
+        this.feedback = '✗ 请求失败: ' + e.message;
+      }
+      this.switching = false;
+      setTimeout(() => { this.feedback = ''; }, 3000);
+    },
+
+    copyId(id) {
+      console.log('Copy ID:', id);
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(id);
+        } else {
+          const textarea = document.createElement('textarea');
+          textarea.value = id;
+          textarea.style.position = 'fixed';
+          textarea.style.opacity = '0';
+          document.body.appendChild(textarea);
+          textarea.select();
+          document.execCommand('copy');
+          document.body.removeChild(textarea);
+        }
+        this.copyFeedback = '已复制';
+        console.log('Copy success');
+        setTimeout(() => { this.copyFeedback = ''; }, 2000);
+      } catch (e) {
+        console.error('Copy failed:', e);
+        this.copyFeedback = '复制失败';
+      }
+    },
+
+    barClass(pct) {
+      if (pct > 90) return 'progress-error';
+      if (pct > 70) return 'progress-warning';
+      return 'progress-primary';
+    },
+
+    formatLoad(load) {
+      if (!load) return '-';
+      return `${load['1m']?.toFixed(2)} / ${load['5m']?.toFixed(2)} / ${load['15m']?.toFixed(2)}`;
+    },
+
+    formatUptime(sec) {
+      if (!sec) return '-';
+      const d = Math.floor(sec / 86400);
+      const h = Math.floor((sec % 86400) / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      if (d > 0) return d + '天 ' + h + '小时';
+      if (h > 0) return h + '小时 ' + m + '分';
+      return m + '分钟';
+    },
+
+    formatDuration(ms) {
+      if (!ms) return '-';
+      if (ms < 1000) return ms + '毫秒';
+      return (ms / 1000).toFixed(1) + '秒';
+    },
+
+    countdown(ms) {
+      if (!ms) return '-';
+      const diff = ms - Date.now();
+      if (diff <= 0) return '即将执行';
+      const h = Math.floor(diff / 3600000);
+      const m = Math.floor((diff % 3600000) / 60000);
+      if (h > 0) return h + '小时 ' + m + '分后';
+      return m + '分钟后';
+    },
+
+    timeAgo(ms) {
+      if (!ms) return '-';
+      const sec = (Date.now() - ms) / 1000;
+      if (sec < 60) return Math.floor(sec) + '秒前';
+      if (sec < 3600) return Math.floor(sec / 60) + '分钟前';
+      if (sec < 86400) return Math.floor(sec / 3600) + '小时前';
+      return Math.floor(sec / 86400) + '天前';
+    },
+
+    cronScheduleText(schedule) {
+      if (!schedule) return '-';
+      if (schedule.kind === 'cron') return schedule.expr + (schedule.tz ? ' (' + schedule.tz + ')' : '');
+      if (schedule.kind === 'every') {
+        const ms = schedule.every_ms;
+        if (ms >= 3600000) return '每 ' + (ms / 3600000) + ' 小时';
+        return '每 ' + (ms / 60000) + ' 分钟';
+      }
+      return '-';
+    }
+  };
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+app_old.py
+templates/dashboard_old.html
